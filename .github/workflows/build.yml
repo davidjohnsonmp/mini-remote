@@ -1,0 +1,81 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: build-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+
+      - name: Unit tests
+        run: sw_vers && swift --version && swift test
+
+      - name: Build the app
+        run: scripts/build-app.sh
+
+      - name: Check that the app starts
+        run: |
+          open "dist/Mini Remote.app"
+          sleep 6
+          pgrep -x MiniRemote
+          mkdir -p results
+          screencapture -x results/app.png || true
+          pkill -x MiniRemote
+
+      - name: Sign in to and control a real Screen Sharing server
+        run: |
+          mkdir -p results
+          export MINI_REMOTE_PASSWORD="$(openssl rand -hex 12)"
+          echo "::add-mask::$MINI_REMOTE_PASSWORD"
+          sudo dscl . -passwd "/Users/$USER" "$MINI_REMOTE_PASSWORD" 2>/dev/null || sudo sysadminctl -resetPasswordFor "$USER" -newPassword "$MINI_REMOTE_PASSWORD"
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -users "$USER" -privs -all -restart -agent -menu || true
+          sudo launchctl enable system/com.apple.screensharing
+          sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
+          sleep 5
+          nc -z -G 5 127.0.0.1 5900 && echo "Screen Sharing is listening"
+          swift build -c release --product MiniRemoteProbe
+          PROBE="$(swift build -c release --show-bin-path)/MiniRemoteProbe"
+          "$PROBE" 127.0.0.1 "$USER" 24 results/screen-24.png
+          "$PROBE" 127.0.0.1 "$USER" 16 results/screen-16.png
+
+      - name: Keep the resolved dependency list
+        if: always()
+        run: mkdir -p results && cp Package.resolved results/ || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: |
+            results
+            dist/*.zip
+          if-no-files-found: ignore
+
+      - name: Publish a release for a new version
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "v$VERSION is already published; raise VERSION to publish again."
+          else
+            gh release create "v$VERSION" "dist/Mini-Remote-$VERSION.zip" --title "Mini Remote $VERSION" --target "$GITHUB_SHA" --generate-notes
+          fi
