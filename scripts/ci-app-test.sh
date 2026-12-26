@@ -23,7 +23,7 @@ defaults write $BUNDLE rememberPassword -bool false
 open "dist/Mini Remote.app"; sleep 5
 osascript -e 'tell application "System Events" to tell process "MiniRemote" to set frontmost to true'
 # The form is expected to start in its first empty box, the password.
-sleep 1
+key "keystroke \"$MINI_REMOTE_PASSWORD\""; sleep 1
 picture app-form
 key 'key code 36'
 check "the app connects through its Tailscale check" connected
