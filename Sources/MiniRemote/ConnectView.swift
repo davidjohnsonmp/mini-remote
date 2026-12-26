@@ -13,6 +13,9 @@ struct ConnectView: View {
     @State private var systemShortcuts = Preferences.systemShortcuts
     @State private var tailscaleOn = AddressPolicy.isTailscaleRunning()
 
+    private enum Field { case host, user, password }
+    @FocusState private var focus: Field?
+
     private let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
     private var isBusy: Bool { session.phase != .idle }
 
@@ -28,8 +31,11 @@ struct ConnectView: View {
 
             Form {
                 TextField("Mini", text: $host, prompt: Text("Tailscale name or 100.x address"))
+                    .focused($focus, equals: .host)
                 TextField("User name", text: $user, prompt: Text("Your account on the mini"))
+                    .focused($focus, equals: .user)
                 SecureField("Password", text: $password, prompt: Text("That account's password"))
+                    .focused($focus, equals: .password)
                 Toggle("Remember the password in the Keychain", isOn: $remember)
             }
             .disabled(isBusy)
@@ -68,7 +74,13 @@ struct ConnectView: View {
         .padding(24)
         .frame(width: 480)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { if remember, password.isEmpty { password = PasswordStore.load() ?? "" } }
+        .onAppear {
+            if remember, password.isEmpty { password = PasswordStore.load() ?? "" }
+            // Start in the first box that still needs filling in.
+            DispatchQueue.main.async {
+                focus = host.isEmpty ? .host : user.isEmpty ? .user : .password
+            }
+        }
         .onReceive(timer) { _ in tailscaleOn = AddressPolicy.isTailscaleRunning() }
         .onChange(of: systemShortcuts) { _, isOn in
             guard isOn else { return }

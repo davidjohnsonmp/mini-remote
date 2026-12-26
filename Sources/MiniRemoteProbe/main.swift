@@ -41,9 +41,11 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
         text.font = .systemFont(ofSize: 24)
         window.contentView = text
         window.level = .floating
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(text)
-        NSApp.activate(ignoringOtherApps: true)
+        if ProcessInfo.processInfo.environment["HOLD"] == nil {
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(text)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             let f = event.modifierFlags
             self?.received.append("\(f.contains(.control) ? "⌃" : "")\(f.contains(.option) ? "⌥" : "")\(f.contains(.shift) ? "⇧" : "")\(f.contains(.command) ? "⌘" : "")\(event.keyCode)")
