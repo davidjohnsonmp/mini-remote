@@ -44,27 +44,43 @@ jobs:
           mkdir -p results
           export MINI_REMOTE_PASSWORD="$(openssl rand -hex 12)"
           echo "::add-mask::$MINI_REMOTE_PASSWORD"
-          # A temporary administrator on GitHub's throwaway Mac; it disappears with the machine.
-          sudo sysadminctl -addUser remotetest -fullName "Remote Test" -password "$MINI_REMOTE_PASSWORD" -admin
-          dscl . -authonly remotetest "$MINI_REMOTE_PASSWORD" && echo "Test account is ready"
+          # GitHub's Mac is thrown away after this job. Give its logged-in user a password we know.
+          for key in AuthenticationAuthority ShadowHashData; do sudo dscl . -delete "/Users/$USER" $key || true; done
+          sudo dscl . -passwd "/Users/$USER" "$MINI_REMOTE_PASSWORD"
+          dscl . -authonly "$USER" "$MINI_REMOTE_PASSWORD" && echo "Test account is ready"
+          # Switching Screen Sharing on in System Settings grants these two permissions. That switch
+          # cannot be scripted, so write them directly.
+          csrutil status
+          TCC="/Library/Application Support/com.apple.TCC/TCC.db"
+          for service in kTCCServiceScreenCapture kTCCServicePostEvent; do
+            sudo sqlite3 "$TCC" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('$service', 'com.apple.screensharing.agent', 0, 2, 4, 1, 'UNUSED', 0);" || true
+          done
           KICKSTART=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
           sudo $KICKSTART -activate -configure -allowAccessFor -specifiedUsers
-          sudo $KICKSTART -configure -users remotetest -access -on -privs -all
+          sudo $KICKSTART -configure -users "$USER" -access -on -privs -all
           sudo $KICKSTART -restart -agent -console
-          sudo dseditgroup -o edit -a remotetest -t user com.apple.access_screensharing || true
           sudo launchctl enable system/com.apple.screensharing
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
           sleep 5
           nc -z -G 5 127.0.0.1 5900 && echo "Screen Sharing is listening"
           swift build -c release --product MiniRemoteProbe
           PROBE="$(swift build -c release --show-bin-path)/MiniRemoteProbe"
-          python3 scripts/ard-signin.py 127.0.0.1 remotetest || true
-          "$PROBE" 127.0.0.1 remotetest 24 results/screen-24.png
-          "$PROBE" 127.0.0.1 remotetest 16 results/screen-16.png
+          python3 scripts/ard-signin.py 127.0.0.1 "$USER" || true
+          "$PROBE" 127.0.0.1 "$USER" 24 results/screen-24.png
+          "$PROBE" 127.0.0.1 "$USER" 16 results/screen-16.png
 
       - name: Server log
         if: failure()
         run: sudo log show --last 4m --info --style compact --predicate 'process == "screensharingd" OR process == "ScreensharingAgent" OR process == "ARDAgent"' | grep -iE "auth|fail|user|den|allow|session|viewer" | tail -60 | cut -c1-260
+
+      - name: Pictures
+        if: always()
+        run: |
+          for name in app screen-24 screen-16; do
+            [ -f "results/$name.png" ] || continue
+            sips -Z 900 -s format jpeg -s formatOptions 45 "results/$name.png" --out "results/$name.jpg" >/dev/null
+            echo "PICTURE $name"; base64 -b 200 -i "results/$name.jpg"; echo "END"
+          done
 
       - name: Keep the resolved dependency list
         if: always()

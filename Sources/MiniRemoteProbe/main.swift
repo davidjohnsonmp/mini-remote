@@ -48,7 +48,7 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
             return event
         }
         open()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { self.check(false, "finished within 90 seconds"); self.finish() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 150) { self.check(false, "finished in time"); self.finish() }
     }
 
     func open() {
@@ -67,7 +67,7 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
             guard c === connection else { return }
             if status == .connected {
                 check(true, "signed in with a Mac account")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { self.checkPicture() }
+                waitForPicture(until: Date() + 40)
             } else if status == .disconnected {
                 log("disconnected: \(error.map { "\($0)" } ?? "no error")")
                 if ReconnectPolicy.decide(error: error, wasConnected: false, attempt: attempt) == .retryNow {
@@ -92,10 +92,9 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
     }
     func connection(_ c: VNCConnection, didUpdateCursor cursor: VNCCursor) {}
 
-    func checkPicture() {
-        guard let image = connection.framebuffer?.cgImage else { check(false, "picture received"); finish() }
+    func distinctColours() -> Int {
+        guard let image = connection.framebuffer?.cgImage else { return 0 }
         let bitmap = NSBitmapImageRep(cgImage: image)
-        try? bitmap.representation(using: .png, properties: [:])?.write(to: output)
         var colours = Set<UInt32>()
         for x in stride(from: 0, to: bitmap.pixelsWide, by: 7) {
             for y in stride(from: 0, to: bitmap.pixelsHigh, by: 7) {
@@ -104,8 +103,22 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
                 colours.insert(UInt32(p[0]) << 16 | UInt32(p[1]) << 8 | UInt32(p[2]))
             }
         }
-        log("updates: \(updates), distinct colours: \(colours.count)")
-        check(colours.count > 20, "picture is not blank")
+        return colours.count
+    }
+
+    /// GitHub's Macs are slow, so look again until the picture is there or time is up.
+    func waitForPicture(until deadline: Date) {
+        if distinctColours() > 20 || Date() > deadline { return checkPicture() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.waitForPicture(until: deadline) }
+    }
+
+    func checkPicture() {
+        guard let image = connection.framebuffer?.cgImage else { check(false, "picture received"); finish() }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: output)
+        let colours = distinctColours()
+        log("updates: \(updates), distinct colours: \(colours)")
+        check(colours > 20, "picture is not blank")
         checkPointer()
     }
 
