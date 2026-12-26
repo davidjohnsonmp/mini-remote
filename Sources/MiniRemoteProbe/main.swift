@@ -2,6 +2,8 @@
 // It signs in, checks the picture, then controls itself through the remote session:
 // the pointer must move and the typed text must arrive in its own window.
 //
+// With RECEIVE=<file> it only shows its window and records the input that arrives.
+//
 // Usage: MINI_REMOTE_PASSWORD=… MiniRemoteProbe <host> <user> <24|16> <output.png>
 import AppKit
 import MiniRemoteCore
@@ -47,9 +49,19 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
             self?.received.append("\(f.contains(.control) ? "⌃" : "")\(f.contains(.option) ? "⌥" : "")\(f.contains(.shift) ? "⇧" : "")\(f.contains(.command) ? "⌘" : "")\(event.keyCode)")
             return event
         }
+        if let file = ProcessInfo.processInfo.environment["RECEIVE"] { return receive(into: file) }
         open()
         let limit: TimeInterval = ProcessInfo.processInfo.environment["HOLD"] == nil ? 150 : 900
         DispatchQueue.main.asyncAfter(deadline: .now() + limit) { self.check(false, "finished in time"); self.finish() }
+    }
+
+    /// Plays the part of an app on the mini: writes down whatever input arrives.
+    func receive(into file: String) {
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            let pointer = CGEvent(source: nil)?.location ?? .zero
+            let report = "text=\(self.text.string)\nkeys=\(self.received)\npointer=\(pointer)\n"
+            try? report.write(toFile: file, atomically: true, encoding: .utf8)
+        }
     }
 
     func open() {

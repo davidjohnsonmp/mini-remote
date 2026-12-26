@@ -44,6 +44,7 @@ jobs:
           mkdir -p results
           export MINI_REMOTE_PASSWORD="$(openssl rand -hex 12)"
           echo "::add-mask::$MINI_REMOTE_PASSWORD"
+          echo "MINI_REMOTE_PASSWORD=$MINI_REMOTE_PASSWORD" >> "$GITHUB_ENV"
           # A temporary administrator on GitHub's throwaway Mac; it disappears with the machine.
           sudo sysadminctl -addUser remotetest -fullName "Remote Test" -password "$MINI_REMOTE_PASSWORD" -admin
           dscl . -authonly remotetest "$MINI_REMOTE_PASSWORD" && echo "Test account is ready"
@@ -78,6 +79,9 @@ jobs:
             sudo launchctl asuser $ID sudo -u remotetest env MINI_REMOTE_PASSWORD="$MINI_REMOTE_PASSWORD" $SHARED/MiniRemoteProbe 127.0.0.1 remotetest $depth $SHARED/screen-$depth.png
           done
 
+      - name: Use the app itself
+        run: scripts/ci-app-test.sh
+
       - name: Server log
         if: failure()
         run: sudo log show --last 4m --info --style compact --predicate 'process == "screensharingd" OR process == "ScreensharingAgent" OR process == "ARDAgent"' | grep -iE "auth|fail|user|den|allow|session|viewer" | tail -60 | cut -c1-260
@@ -86,7 +90,7 @@ jobs:
         if: always()
         run: |
           cp /Users/Shared/probe/*.png results/ || true
-          for name in app session screen-24 screen-16; do
+          for name in app screen-24 screen-16 app-form app-connected app-dropped app-reconnected app-disconnected; do
             [ -f "results/$name.png" ] || continue
             sips -Z 900 -s format jpeg -s formatOptions 45 "results/$name.png" --out "results/$name.jpg" >/dev/null
             echo "PICTURE $name"; base64 -b 200 -i "results/$name.jpg"; echo "END"
