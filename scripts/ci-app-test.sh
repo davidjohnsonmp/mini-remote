@@ -8,7 +8,7 @@ RECEIVED=$SHARED/received.txt
 ID=$(id -u remotetest)
 FAILED=0
 key() { osascript -e "tell application \"System Events\" to $1"; }
-picture() { screencapture -x "results/$1.png"; }
+picture() { for _ in 1 2 3 4 5; do screencapture -x "results/$1.png" && return 0; sleep 2; done; echo "no picture $1"; }
 check() { if "${@:2}"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
 wait_for() { for _ in $(seq 1 "$2"); do grep -qF -- "$1" "$RECEIVED" && return 0; sleep 1; done; cat "$RECEIVED"; return 1; }
 connected() { for _ in $(seq 1 30); do netstat -an | grep -q "100.64.0.1.5900 .*ESTABLISHED" && return 0; sleep 1; done; return 1; }
