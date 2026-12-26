@@ -93,7 +93,7 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
     func connection(_ c: VNCConnection, didUpdateCursor cursor: VNCCursor) {}
 
     func checkPicture() {
-        guard let image = connection.framebuffer?.cgImage else { check(false, "picture received"); return finish() }
+        guard let image = connection.framebuffer?.cgImage else { check(false, "picture received"); finish() }
         let bitmap = NSBitmapImageRep(cgImage: image)
         try? bitmap.representation(using: .png, properties: [:])?.write(to: output)
         var colours = Set<UInt32>()
