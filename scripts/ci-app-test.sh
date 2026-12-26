@@ -14,6 +14,7 @@ wait_for() { for _ in $(seq 1 "$2"); do grep -qF -- "$1" "$RECEIVED" && return 0
 connected() { for _ in $(seq 1 30); do netstat -an | grep -q "100.64.0.1.5900 .*ESTABLISHED" && return 0; sleep 1; done; return 1; }
 
 sudo python3 scripts/ci-tunnel.py & sleep 3
+nc -z -G 5 100.64.0.1 5900 && echo "The stand-in address answers"
 sudo launchctl asuser "$ID" sudo -u remotetest env RECEIVE="$RECEIVED" $SHARED/MiniRemoteProbe - - 24 - & sleep 5
 
 BUNDLE=com.davidjohnsonmp.mini-remote
