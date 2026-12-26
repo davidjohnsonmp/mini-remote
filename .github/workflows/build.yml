@@ -47,15 +47,24 @@ jobs:
           # A temporary administrator on GitHub's throwaway Mac; it disappears with the machine.
           sudo sysadminctl -addUser remotetest -fullName "Remote Test" -password "$MINI_REMOTE_PASSWORD" -admin
           dscl . -authonly remotetest "$MINI_REMOTE_PASSWORD" && echo "Test account is ready"
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -users remotetest -privs -all -allowAccessFor -specifiedUsers -restart -agent -menu || true
+          KICKSTART=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+          sudo $KICKSTART -activate -configure -allowAccessFor -specifiedUsers
+          sudo $KICKSTART -configure -users remotetest -access -on -privs -all
+          sudo $KICKSTART -restart -agent -console
+          sudo dseditgroup -o edit -a remotetest -t user com.apple.access_screensharing || true
           sudo launchctl enable system/com.apple.screensharing
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
           sleep 5
           nc -z -G 5 127.0.0.1 5900 && echo "Screen Sharing is listening"
           swift build -c release --product MiniRemoteProbe
           PROBE="$(swift build -c release --show-bin-path)/MiniRemoteProbe"
+          python3 scripts/ard-signin.py 127.0.0.1 remotetest || true
           "$PROBE" 127.0.0.1 remotetest 24 results/screen-24.png
           "$PROBE" 127.0.0.1 remotetest 16 results/screen-16.png
+
+      - name: Server log
+        if: failure()
+        run: sudo log show --last 4m --info --style compact --predicate 'process == "screensharingd" OR process == "ScreensharingAgent" OR process == "ARDAgent"' | grep -iE "auth|fail|user|den|allow|session|viewer" | tail -60 | cut -c1-260
 
       - name: Keep the resolved dependency list
         if: always()
