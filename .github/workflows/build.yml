@@ -44,20 +44,22 @@ jobs:
           mkdir -p results
           export MINI_REMOTE_PASSWORD="$(openssl rand -hex 12)"
           echo "::add-mask::$MINI_REMOTE_PASSWORD"
-          sudo dscl . -passwd "/Users/$USER" "$MINI_REMOTE_PASSWORD" 2>/dev/null || sudo sysadminctl -resetPasswordFor "$USER" -newPassword "$MINI_REMOTE_PASSWORD"
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -users "$USER" -privs -all -restart -agent -menu || true
+          # A temporary administrator on GitHub's throwaway Mac; it disappears with the machine.
+          sudo sysadminctl -addUser remotetest -fullName "Remote Test" -password "$MINI_REMOTE_PASSWORD" -admin
+          dscl . -authonly remotetest "$MINI_REMOTE_PASSWORD" && echo "Test account is ready"
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -users remotetest -privs -all -allowAccessFor -specifiedUsers -restart -agent -menu || true
           sudo launchctl enable system/com.apple.screensharing
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
           sleep 5
           nc -z -G 5 127.0.0.1 5900 && echo "Screen Sharing is listening"
           swift build -c release --product MiniRemoteProbe
           PROBE="$(swift build -c release --show-bin-path)/MiniRemoteProbe"
-          "$PROBE" 127.0.0.1 "$USER" 24 results/screen-24.png
-          "$PROBE" 127.0.0.1 "$USER" 16 results/screen-16.png
+          "$PROBE" 127.0.0.1 remotetest 24 results/screen-24.png
+          "$PROBE" 127.0.0.1 remotetest 16 results/screen-16.png
 
       - name: Keep the resolved dependency list
         if: always()
-        run: mkdir -p results && cp Package.resolved results/ || true
+        run: mkdir -p results && cat Package.resolved
 
       - uses: actions/upload-artifact@v4
         if: always()
