@@ -44,10 +44,10 @@ jobs:
           mkdir -p results
           export MINI_REMOTE_PASSWORD="$(openssl rand -hex 12)"
           echo "::add-mask::$MINI_REMOTE_PASSWORD"
-          # GitHub's Mac is thrown away after this job. Give its logged-in user a password we know.
-          for key in AuthenticationAuthority ShadowHashData; do sudo dscl . -delete "/Users/$USER" $key || true; done
-          sudo dscl . -passwd "/Users/$USER" "$MINI_REMOTE_PASSWORD"
-          dscl . -authonly "$USER" "$MINI_REMOTE_PASSWORD" && echo "Test account is ready"
+          # A temporary administrator on GitHub's throwaway Mac; it disappears with the machine.
+          sudo sysadminctl -addUser remotetest -fullName "Remote Test" -password "$MINI_REMOTE_PASSWORD" -admin
+          dscl . -authonly remotetest "$MINI_REMOTE_PASSWORD" && echo "Test account is ready"
+          sudo -u remotetest touch /Users/remotetest/.skipbuddy
           # Switching Screen Sharing on in System Settings grants these two permissions. That switch
           # cannot be scripted, so write them directly.
           csrutil status
@@ -57,17 +57,26 @@ jobs:
           done
           KICKSTART=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
           sudo $KICKSTART -activate -configure -allowAccessFor -specifiedUsers
-          sudo $KICKSTART -configure -users "$USER" -access -on -privs -all
+          sudo $KICKSTART -configure -users remotetest -access -on -privs -all
           sudo $KICKSTART -restart -agent -console
           sudo launchctl enable system/com.apple.screensharing
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
           sleep 5
           nc -z -G 5 127.0.0.1 5900 && echo "Screen Sharing is listening"
           swift build -c release --product MiniRemoteProbe
-          PROBE="$(swift build -c release --show-bin-path)/MiniRemoteProbe"
-          python3 scripts/ard-signin.py 127.0.0.1 "$USER" || true
-          "$PROBE" 127.0.0.1 "$USER" 24 results/screen-24.png
-          "$PROBE" 127.0.0.1 "$USER" 16 results/screen-16.png
+          SHARED=/Users/Shared/probe
+          mkdir -p $SHARED && chmod 777 $SHARED
+          BIN="$(swift build -c release --show-bin-path)"
+          cp "$BIN/MiniRemoteProbe" "$BIN"/*.dylib $SHARED/
+          python3 scripts/ard-signin.py 127.0.0.1 remotetest
+          # The first viewer makes macOS open a desktop session for the test account and keeps it open.
+          HOLD=1 $SHARED/MiniRemoteProbe 127.0.0.1 remotetest 24 $SHARED/session.png > $SHARED/holder.log 2>&1 &
+          sleep 60
+          cat $SHARED/holder.log
+          ID=$(id -u remotetest)
+          for depth in 24 16; do
+            sudo launchctl asuser $ID sudo -u remotetest env MINI_REMOTE_PASSWORD="$MINI_REMOTE_PASSWORD" $SHARED/MiniRemoteProbe 127.0.0.1 remotetest $depth $SHARED/screen-$depth.png
+          done
 
       - name: Server log
         if: failure()
@@ -76,7 +85,8 @@ jobs:
       - name: Pictures
         if: always()
         run: |
-          for name in app screen-24 screen-16; do
+          cp /Users/Shared/probe/*.png results/ || true
+          for name in app session screen-24 screen-16; do
             [ -f "results/$name.png" ] || continue
             sips -Z 900 -s format jpeg -s formatOptions 45 "results/$name.png" --out "results/$name.jpg" >/dev/null
             echo "PICTURE $name"; base64 -b 200 -i "results/$name.jpg"; echo "END"

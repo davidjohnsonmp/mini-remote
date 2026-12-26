@@ -48,7 +48,8 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
             return event
         }
         open()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 150) { self.check(false, "finished in time"); self.finish() }
+        let limit: TimeInterval = ProcessInfo.processInfo.environment["HOLD"] == nil ? 150 : 900
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { self.check(false, "finished in time"); self.finish() }
     }
 
     func open() {
@@ -119,6 +120,7 @@ final class Probe: NSObject, NSApplicationDelegate, VNCConnectionDelegate {
         let colours = distinctColours()
         log("updates: \(updates), distinct colours: \(colours)")
         check(colours > 20, "picture is not blank")
+        if ProcessInfo.processInfo.environment["HOLD"] != nil { return log("holding the session open") }
         checkPointer()
     }
 
